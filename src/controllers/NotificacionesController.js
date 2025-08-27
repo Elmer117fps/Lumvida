@@ -1,4 +1,4 @@
-// src/controllers/NotificacionesController.js - VERSION CORREGIDA COMPLETA
+// src/controllers/NotificacionesController.js - VERSION COMPLETA CON NAVEGACIÓN
 import { collection, onSnapshot, query, limit, orderBy } from 'firebase/firestore';
 import { db } from '../models/firebase';
 
@@ -267,6 +267,70 @@ export class NotificacionesController {
   }
 
   /**
+   * ✅ NUEVA FUNCIÓN: Navegar a reporte desde notificación
+   */
+  static navegarAReporte(notificacion, setActiveItemCallback) {
+    if (!notificacion?.reporte) {
+      console.error('❌ No hay información de reporte en la notificación');
+      return false;
+    }
+
+    const reporte = notificacion.reporte;
+    const categoria = reporte.categoria;
+
+    // Mapear categoría a módulo correspondiente
+    const modulo = this.obtenerModuloPorCategoria(categoria);
+    
+    if (!modulo) {
+      console.error('❌ No se encontró módulo para la categoría:', categoria);
+      return false;
+    }
+
+    console.log('🔄 Navegando a módulo:', modulo, 'para reporte:', reporte.id);
+
+    // Cambiar al módulo correspondiente
+    setActiveItemCallback(modulo);
+
+    // Marcar la notificación como leída
+    this.marcarComoLeida(notificacion.id);
+
+    // Enviar evento personalizado para que el componente abra el reporte
+    setTimeout(() => {
+      const evento = new CustomEvent('abrirReporteDesdeNotificacion', {
+        detail: {
+          reporteId: reporte.id,
+          reporte: reporte,
+          categoria: categoria
+        }
+      });
+      window.dispatchEvent(evento);
+      console.log('📤 Evento enviado para abrir reporte:', reporte.id);
+    }, 300); // Pequeño delay para que el componente se monte
+
+    return true;
+  }
+
+  /**
+   * ✅ NUEVA FUNCIÓN: Obtener módulo por categoría
+   */
+  static obtenerModuloPorCategoria(categoria) {
+    const mapaCategoriaModulo = {
+      'Alumbrado Público': 'reportes_alumbrado',
+      'Alumbrado': 'reportes_alumbrado',
+      'Bacheo': 'reportes_bacheo',
+      'Baches': 'reportes_bacheo',
+      'Basura Acumulada': 'reportes_basura',
+      'Basura': 'reportes_basura',
+      'Drenaje Obstruido': 'reportes_drenaje',
+      'Drenajes Obstruidos': 'reportes_drenaje',
+      'Drenaje': 'reportes_drenaje',
+      'Drenajes': 'reportes_drenaje'
+    };
+
+    return mapaCategoriaModulo[categoria] || null;
+  }
+
+  /**
    * Obtener tipo de reporte con icono y nombre específico
    */
   static obtenerTipoReporte(categoria) {
@@ -345,7 +409,8 @@ export class NotificacionesController {
         max-width: 320px;
         animation: slideIn 0.3s ease;
         font-family: system-ui, -apple-system, sans-serif;
-      ">
+        cursor: pointer;
+      " onclick="this.style.transform='scale(0.95)'; setTimeout(() => this.remove(), 150);">
         <div style="display: flex; align-items: flex-start; gap: 12px;">
           <div style="
             font-size: 24px;
@@ -366,10 +431,10 @@ export class NotificacionesController {
               📍 ${notificacion.mensaje}
             </div>
             <div style="font-size: 11px; color: #9ca3af;">
-              Hace un momento
+              Hace un momento • Clic para ver en el panel
             </div>
           </div>
-          <button onclick="this.parentElement.parentElement.remove()" style="
+          <button onclick="event.stopPropagation(); this.parentElement.parentElement.remove()" style="
             background: none;
             border: none;
             font-size: 18px;

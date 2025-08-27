@@ -1,4 +1,4 @@
-// src/views/PanelLateral.jsx - Con sistema de notificaciones específico por tipo
+// src/views/PanelLateral.jsx - Con sistema de navegación desde notificaciones
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import "./Styles/PanelLateral.css";
@@ -83,6 +83,24 @@ const PanelLateral = () => {
       console.log('🔔 Nueva notificación:', notificacion);
       setContadorNotificaciones(NotificacionesController.obtenerContadorNoLeidas());
       setNotificaciones(NotificacionesController.obtenerNotificaciones());
+    }
+  };
+
+  // ✅ NUEVA FUNCIÓN: Manejar clic en notificación para navegar
+  const manejarClicNotificacion = (notificacion) => {
+    console.log('🔔 Clic en notificación:', notificacion);
+    
+    // Usar el controlador para navegar
+    const navegacionExitosa = NotificacionesController.navegarAReporte(
+      notificacion,
+      setActiveItem
+    );
+
+    if (navegacionExitosa) {
+      // Cerrar el panel de notificaciones después de navegar
+      setTimeout(() => {
+        setMostrarNotificaciones(false);
+      }, 100);
     }
   };
 
@@ -373,7 +391,6 @@ const PanelLateral = () => {
       >
         <div className="sidebar-header">
           {expanded && (
-
           <div className="app-title">
             <img src={lumvidaLogo} alt="LUMVIDA Logo" className="app-logo" />
             Panel Administrativo
@@ -388,7 +405,7 @@ const PanelLateral = () => {
           </button>
         </div>
 
-        {/* PANEL DE NOTIFICACIONES SIMPLIFICADO */}
+        {/* PANEL DE NOTIFICACIONES CON NAVEGACIÓN */}
         <div className={`notifications-container ${expanded ? '' : 'hidden'}`}>
           <div 
             className="notifications-box"
@@ -405,7 +422,7 @@ const PanelLateral = () => {
             )}
           </div>
           
-          {/* PANEL DESPLEGABLE SIMPLIFICADO */}
+          {/* PANEL DESPLEGABLE CON NAVEGACIÓN */}
           {mostrarNotificaciones && (
             <div className="notifications-dropdown">
               <div className="notifications-header">
@@ -428,7 +445,9 @@ const PanelLateral = () => {
                   notificaciones.slice(0, 10).map((notif) => (
                     <div 
                       key={notif.id} 
-                      className={`notification-item ${!notif.leida ? 'no-leida' : ''}`}
+                      className={`notification-item ${!notif.leida ? 'no-leida' : ''} clickable-notification`}
+                      onClick={() => manejarClicNotificacion(notif)}
+                      title="Clic para ir al reporte"
                     >
                       <div className="notif-icon">
                         {getIconoCategoria(notif.categoria || notif.reporte?.categoria)}
@@ -443,19 +462,33 @@ const PanelLateral = () => {
                         </div>
                       </div>
                       
-                      {/* LA PALOMITA QUE QUERÍAS */}
-                      {!notif.leida && (
+                      {/* Botones de acción */}
+                      <div className="notif-actions">
                         <button 
-                          className="btn-marcar-leida"
+                          className="btn-ir-reporte"
                           onClick={(e) => {
                             e.stopPropagation();
-                            NotificacionesController.marcarComoLeida(notif.id);
+                            manejarClicNotificacion(notif);
                           }}
-                          title="Marcar como leída"
+                          title="Ir al reporte"
                         >
-                          ✓
+                          <i className="fas fa-external-link-alt"></i>
                         </button>
-                      )}
+                        
+                        {/* LA PALOMITA existente */}
+                        {!notif.leida && (
+                          <button 
+                            className="btn-marcar-leida"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              NotificacionesController.marcarComoLeida(notif.id);
+                            }}
+                            title="Marcar como leída"
+                          >
+                            ✓
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}
@@ -538,8 +571,6 @@ const PanelLateral = () => {
           {renderContent()}
         </div>
       </div>
-
-
     </div>
   );
 };

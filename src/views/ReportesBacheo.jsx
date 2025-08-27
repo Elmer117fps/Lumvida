@@ -1,4 +1,4 @@
-// src/views/ReportesBacheo.jsx - FRONTEND COMPONENT
+// src/views/ReportesBacheo.jsx - FRONTEND COMPONENT CON NAVEGACIÓN
 import React, { useState, useEffect } from 'react';
 import { ReportesBacheoController } from '../controllers/ReportesBacheoController';
 import './Styles/reportes.css';
@@ -145,6 +145,59 @@ const ReportesBacheo = () => {
   const [mostrarFiltroFechas, setMostrarFiltroFechas] = useState(false);
   const [mostrarEstadisticas, setMostrarEstadisticas] = useState(true);
 
+  // ✅ NUEVO: Escuchar eventos de navegación desde notificaciones
+  useEffect(() => {
+    const manejarEventoNotificacion = (event) => {
+      const { reporteId, reporte, categoria } = event.detail;
+      
+      console.log('🎯 Evento recibido para abrir reporte:', reporteId, categoria);
+      
+      // Verificar si este componente maneja esta categoría
+      const categoriasManejadas = ['Bacheo', 'Baches'];
+      if (!categoriasManejadas.includes(categoria)) {
+        return; // Este componente no maneja esta categoría
+      }
+      
+      // Buscar el reporte en la lista actual
+      const reporteEncontrado = reportes.find(r => r.id === reporteId);
+      
+      if (reporteEncontrado) {
+        console.log('✅ Reporte encontrado, abriendo modal...');
+        setReporteSeleccionado(reporteEncontrado);
+        
+        // Scroll hacia arriba para mejor visualización
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        
+        // Mensaje de confirmación
+        setMensajeExito(`Mostrando reporte desde notificación: ${reporteEncontrado.folio}`);
+        setTimeout(() => setMensajeExito(null), 4000);
+      } else {
+        console.log('⚠️ Reporte no encontrado en la lista actual, recargando...');
+        
+        // Si no se encuentra, recargar los datos y luego abrir
+        cargarDatosIniciales().then(() => {
+          // Intentar nuevamente después de recargar
+          setTimeout(() => {
+            const reporteRecargado = reportes.find(r => r.id === reporteId);
+            if (reporteRecargado) {
+              setReporteSeleccionado(reporteRecargado);
+              setMensajeExito(`Mostrando reporte: ${reporteRecargado.folio}`);
+              setTimeout(() => setMensajeExito(null), 4000);
+            }
+          }, 500);
+        });
+      }
+    };
+
+    // Agregar el listener
+    window.addEventListener('abrirReporteDesdeNotificacion', manejarEventoNotificacion);
+    
+    // Cleanup
+    return () => {
+      window.removeEventListener('abrirReporteDesdeNotificacion', manejarEventoNotificacion);
+    };
+  }, [reportes]); // Depende de reportes para buscar correctamente
+
   // Cargar datos iniciales
   useEffect(() => {
     cargarDatosIniciales();
@@ -171,6 +224,10 @@ const ReportesBacheo = () => {
     
     setLoading(false);
   };
+
+  // Resto de las funciones del componente original...
+  // (incluir todas las funciones existentes: limpiarFiltrosFecha, aplicarFiltroPreestablecido, 
+  // asignarBrigadaReporte, desasignarReporte, actualizarEstadoReporte, generarPDF, etc.)
 
   // Limpiar filtros de fecha
   const limpiarFiltrosFecha = () => {

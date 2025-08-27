@@ -1,4 +1,4 @@
-// src/views/ReportesBasura.jsx - FRONTEND COMPONENT
+// src/views/ReportesBasura.jsx - FRONTEND COMPONENT CON NAVEGACIÓN Y DISEÑO COMPLETO
 import React, { useState, useEffect } from 'react';
 import { ReportesBasuraController } from '../controllers/ReportesBasuraController';
 import './Styles/reportes.css';
@@ -60,6 +60,73 @@ const EstadoTag = ({ estado }) => {
   );
 };
 
+// Componente para mostrar galería de imágenes
+const GaleriaImagenes = ({ reporte }) => {
+  const [imagenActiva, setImagenActiva] = useState(0);
+  const todasLasImagenes = ReportesBasuraController.obtenerTodasLasImagenes ? 
+    ReportesBasuraController.obtenerTodasLasImagenes(reporte) : 
+    (reporte.foto ? [reporte.foto] : []);
+  
+  if (!todasLasImagenes || todasLasImagenes.length === 0) {
+    return null;
+  }
+  
+  return (
+    <div className="reporte-foto">
+      <h3>
+        {todasLasImagenes.length === 1 ? 'Imagen del reporte' : `Imágenes del reporte (${todasLasImagenes.length})`}
+      </h3>
+      <div className="foto-container">
+        <img 
+          src={todasLasImagenes[imagenActiva]} 
+          alt={`Imagen ${imagenActiva + 1} del reporte`} 
+          onError={(e) => {
+            e.target.style.display = 'none';
+          }}
+        />
+        
+        {/* Controles de navegación para múltiples imágenes */}
+        {todasLasImagenes.length > 1 && (
+          <div className="controles-galeria">
+            <button 
+              className="btn-nav-imagen anterior"
+              onClick={() => setImagenActiva(imagenActiva > 0 ? imagenActiva - 1 : todasLasImagenes.length - 1)}
+              title="Imagen anterior"
+            >
+              <i className="fas fa-chevron-left"></i>
+            </button>
+            
+            <div className="indicadores-imagen">
+              {todasLasImagenes.map((_, index) => (
+                <span 
+                  key={index}
+                  className={`indicador ${index === imagenActiva ? 'activo' : ''}`}
+                  onClick={() => setImagenActiva(index)}
+                />
+              ))}
+            </div>
+            
+            <button 
+              className="btn-nav-imagen siguiente"
+              onClick={() => setImagenActiva(imagenActiva < todasLasImagenes.length - 1 ? imagenActiva + 1 : 0)}
+              title="Siguiente imagen"
+            >
+              <i className="fas fa-chevron-right"></i>
+            </button>
+          </div>
+        )}
+        
+        {/* Contador de imágenes */}
+        {todasLasImagenes.length > 1 && (
+          <div className="contador-imagenes">
+            {imagenActiva + 1} / {todasLasImagenes.length}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const ReportesBasura = () => {
   // Estados del componente
   const [reportes, setReportes] = useState([]);
@@ -78,6 +145,60 @@ const ReportesBasura = () => {
   const [filtroFechaInicio, setFiltroFechaInicio] = useState('');
   const [filtroFechaFin, setFiltroFechaFin] = useState('');
   const [mostrarFiltroFechas, setMostrarFiltroFechas] = useState(false);
+  const [mostrarEstadisticas, setMostrarEstadisticas] = useState(true);
+
+  // ✅ NUEVO: Escuchar eventos de navegación desde notificaciones
+  useEffect(() => {
+    const manejarEventoNotificacion = (event) => {
+      const { reporteId, reporte, categoria } = event.detail;
+      
+      console.log('🎯 Evento recibido para abrir reporte:', reporteId, categoria);
+      
+      // Verificar si este componente maneja esta categoría
+      const categoriasManejadas = ['Basura Acumulada', 'Basura'];
+      if (!categoriasManejadas.includes(categoria)) {
+        return; // Este componente no maneja esta categoría
+      }
+      
+      // Buscar el reporte en la lista actual
+      const reporteEncontrado = reportes.find(r => r.id === reporteId);
+      
+      if (reporteEncontrado) {
+        console.log('✅ Reporte encontrado, abriendo modal...');
+        setReporteSeleccionado(reporteEncontrado);
+        
+        // Scroll hacia arriba para mejor visualización
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        
+        // Mensaje de confirmación
+        setMensajeExito(`Mostrando reporte desde notificación: ${reporteEncontrado.folio}`);
+        setTimeout(() => setMensajeExito(null), 4000);
+      } else {
+        console.log('⚠️ Reporte no encontrado en la lista actual, recargando...');
+        
+        // Si no se encuentra, recargar los datos y luego abrir
+        cargarDatosIniciales().then(() => {
+          // Intentar nuevamente después de recargar
+          setTimeout(() => {
+            const reporteRecargado = reportes.find(r => r.id === reporteId);
+            if (reporteRecargado) {
+              setReporteSeleccionado(reporteRecargado);
+              setMensajeExito(`Mostrando reporte: ${reporteRecargado.folio}`);
+              setTimeout(() => setMensajeExito(null), 4000);
+            }
+          }, 500);
+        });
+      }
+    };
+
+    // Agregar el listener
+    window.addEventListener('abrirReporteDesdeNotificacion', manejarEventoNotificacion);
+    
+    // Cleanup
+    return () => {
+      window.removeEventListener('abrirReporteDesdeNotificacion', manejarEventoNotificacion);
+    };
+  }, [reportes]); // Depende de reportes para buscar correctamente
 
   // Cargar datos iniciales
   useEffect(() => {
@@ -86,6 +207,7 @@ const ReportesBasura = () => {
 
   const cargarDatosIniciales = async () => {
     setLoading(true);
+    setError(null);
     
     // Cargar reportes
     const resultadoReportes = await ReportesBasuraController.cargarReportes();
@@ -301,7 +423,7 @@ const ReportesBasura = () => {
     filtroFechaInicio, 
     filtroFechaFin
   );
-  const estadisticas = ReportesBasuraController.calcularEstadisticas(reportesFiltrados);
+  const estadisticas = ReportesBasuraController.calcularEstadisticas(reportes);
 
   // Renderizado condicional según el estado
   if (loading) {
@@ -329,14 +451,6 @@ const ReportesBasura = () => {
 
   return (
     <div className="reportes-app">
-      {/* Header */}
-      <header className="app-header">
-        <h1>Reportes de Basura Acumulada</h1>
-        <p className="ubicacion-actual">
-          <i className="fas fa-map-marker-alt"></i> {ubicacion.ciudad}
-        </p>
-      </header>
-
       {/* Mensaje de éxito */}
       {mensajeExito && (
         <div className="mensaje-exito-global">
@@ -346,43 +460,26 @@ const ReportesBasura = () => {
 
       {/* Panel Administrativo */}
       <div className="panel-admin">
-        <h2 className="panel-admin-title">
-          <i className="fas fa-tachometer-alt"></i> Panel Administrativo
-        </h2>
-        
-        {/* Filtros de Estado */}
-        <div className="panel-admin-controls">
-          <button 
-            className={`panel-btn ${filtroEstado === 'todos' ? 'active' : ''}`}
-            onClick={() => setFiltroEstado('todos')}
-          >
-            <i className="fas fa-list"></i> Todos
-          </button>
-          <button 
-            className={`panel-btn ${filtroEstado === 'pendiente' ? 'active' : ''}`}
-            onClick={() => setFiltroEstado('pendiente')}
-          >
-            <i className="fas fa-clock"></i> Pendientes
-          </button>
-          <button 
-            className={`panel-btn ${filtroEstado === 'en_proceso' ? 'active' : ''}`}
-            onClick={() => setFiltroEstado('en_proceso')}
-          >
-            <i className="fas fa-sync-alt"></i> En proceso
-          </button>
-          <button 
-            className={`panel-btn ${filtroEstado === 'completado' ? 'active' : ''}`}
-            onClick={() => setFiltroEstado('completado')}
-          >
-            <i className="fas fa-check-circle"></i> Resueltos
-          </button>
+        <div className="panel-admin-header">
+          <div className="panel-admin-header-left">
+            <button 
+              className={`panel-btn filtro-fecha-btn ${mostrarFiltroFechas ? 'active' : ''}`}
+              onClick={() => setMostrarFiltroFechas(!mostrarFiltroFechas)}
+            >
+              <i className="fas fa-calendar-alt"></i> Filtrar por fecha
+            </button>
+          </div>
           
-          {/* Botón para mostrar filtros de fecha */}
+          <h2 className="panel-admin-title">
+            <i className="fas fa-trash-alt"></i> Reportes de Basura Acumulada
+          </h2>
+
           <button 
-            className={`panel-btn filtro-fecha-btn ${mostrarFiltroFechas ? 'active' : ''}`}
-            onClick={() => setMostrarFiltroFechas(!mostrarFiltroFechas)}
+            className="btn-toggle-estadisticas"
+            onClick={() => setMostrarEstadisticas(!mostrarEstadisticas)}
+            title={mostrarEstadisticas ? "Ocultar estadísticas" : "Mostrar estadísticas"}
           >
-            <i className="fas fa-calendar-alt"></i> Filtrar por fecha
+            <i className={`fas ${mostrarEstadisticas ? 'fa-chevron-up' : 'fa-chevron-down'}`}></i>
           </button>
         </div>
 
@@ -467,56 +564,76 @@ const ReportesBasura = () => {
           </div>
         )}
         
-        {/* Estadísticas */}
-        <div className="panel-admin-cards">
-          <div className="panel-admin-card total">
-            <div className="panel-card-icon"><i className="fas fa-clipboard-list"></i></div>
-            <div className="panel-card-content">
-              <div className="panel-card-title">Total Reportes</div>
-              <div className="panel-card-value">{estadisticas.total}</div>
+        {/* Estadísticas - Colapsables */}
+        {mostrarEstadisticas && (
+          <div className="panel-admin-cards">
+            <div 
+              className={`panel-admin-card total ${filtroEstado === 'todos' ? 'active' : ''}`}
+              onClick={() => setFiltroEstado('todos')}
+            >
+              <div className="panel-card-icon"><i className="fas fa-clipboard-list"></i></div>
+              <div className="panel-card-content">
+                <div className="panel-card-title">Total Reportes</div>
+                <div className="panel-card-value">{estadisticas.total}</div>
+              </div>
+            </div>
+            
+            <div 
+              className={`panel-admin-card pendientes ${filtroEstado === 'pendiente' ? 'active' : ''}`}
+              onClick={() => setFiltroEstado('pendiente')}
+            >
+              <div className="panel-card-icon"><i className="fas fa-clock"></i></div>
+              <div className="panel-card-content">
+                <div className="panel-card-title">Pendientes</div>
+                <div className="panel-card-value">{estadisticas.pendientes}</div>
+              </div>
+            </div>
+            
+            <div 
+              className={`panel-admin-card en-revision ${filtroEstado === 'en revisión' ? 'active' : ''}`}
+              onClick={() => setFiltroEstado('en revisión')}
+            >
+              <div className="panel-card-icon"><i className="fas fa-search"></i></div>
+              <div className="panel-card-content">
+                <div className="panel-card-title">En Revisión</div>
+                <div className="panel-card-value">{estadisticas.enRevision}</div>
+              </div>
+            </div>
+            
+            <div 
+              className={`panel-admin-card asignados ${filtroEstado === 'asignado' ? 'active' : ''}`}
+              onClick={() => setFiltroEstado('asignado')}
+            >
+              <div className="panel-card-icon"><i className="fas fa-user-check"></i></div>
+              <div className="panel-card-content">
+                <div className="panel-card-title">Asignados</div>
+                <div className="panel-card-value">{estadisticas.asignados}</div>
+              </div>
+            </div>
+            
+            <div 
+              className={`panel-admin-card en-proceso ${filtroEstado === 'en_proceso' ? 'active' : ''}`}
+              onClick={() => setFiltroEstado('en_proceso')}
+            >
+              <div className="panel-card-icon"><i className="fas fa-sync-alt"></i></div>
+              <div className="panel-card-content">
+                <div className="panel-card-title">En Proceso</div>
+                <div className="panel-card-value">{estadisticas.enProceso}</div>
+              </div>
+            </div>
+            
+            <div 
+              className={`panel-admin-card resueltos ${filtroEstado === 'resuelto' || filtroEstado === 'completado' ? 'active' : ''}`}
+              onClick={() => setFiltroEstado('resuelto')}
+            >
+              <div className="panel-card-icon"><i className="fas fa-check-circle"></i></div>
+              <div className="panel-card-content">
+                <div className="panel-card-title">Resueltos</div>
+                <div className="panel-card-value">{estadisticas.resueltos}</div>
+              </div>
             </div>
           </div>
-          
-          <div className="panel-admin-card pendientes">
-            <div className="panel-card-icon"><i className="fas fa-clock"></i></div>
-            <div className="panel-card-content">
-              <div className="panel-card-title">Pendientes</div>
-              <div className="panel-card-value">{estadisticas.pendientes}</div>
-            </div>
-          </div>
-          
-          <div className="panel-admin-card en-revision">
-            <div className="panel-card-icon"><i className="fas fa-search"></i></div>
-            <div className="panel-card-content">
-              <div className="panel-card-title">En Revisión</div>
-              <div className="panel-card-value">{estadisticas.enRevision}</div>
-            </div>
-          </div>
-          
-          <div className="panel-admin-card asignados">
-            <div className="panel-card-icon"><i className="fas fa-user-check"></i></div>
-            <div className="panel-card-content">
-              <div className="panel-card-title">Asignados</div>
-              <div className="panel-card-value">{estadisticas.asignados}</div>
-            </div>
-          </div>
-          
-          <div className="panel-admin-card en-proceso">
-            <div className="panel-card-icon"><i className="fas fa-sync-alt"></i></div>
-            <div className="panel-card-content">
-              <div className="panel-card-title">En Proceso</div>
-              <div className="panel-card-value">{estadisticas.enProceso}</div>
-            </div>
-          </div>
-          
-          <div className="panel-admin-card resueltos">
-            <div className="panel-card-icon"><i className="fas fa-check-circle"></i></div>
-            <div className="panel-card-content">
-              <div className="panel-card-title">Resueltos</div>
-              <div className="panel-card-value">{estadisticas.resueltos}</div>
-            </div>
-          </div>
-        </div>
+        )}
       </div>
       
       {/* Lista de reportes */}
@@ -717,7 +834,6 @@ const ReportesBasura = () => {
                     <div className="reporte-campo-label">Ubicación:</div>
                     <div className="reporte-campo-valor reporte-ubicacion">
                       <i className="fas fa-map-marker-alt"></i>
-                      {reporteSeleccionado.ubicacionObj.lat}, {reporteSeleccionado.ubicacionObj.lng}
                     </div>
                   </div>
                 )}
@@ -732,14 +848,8 @@ const ReportesBasura = () => {
                 )}
               </div>
               
-              {reporteSeleccionado.foto && (
-                <div className="reporte-foto">
-                  <h3>Imagen del reporte</h3>
-                  <div className="foto-container">
-                    <img src={reporteSeleccionado.foto} alt="Imagen del reporte" />
-                  </div>
-                </div>
-              )}
+              {/* Galería de imágenes actualizada */}
+              <GaleriaImagenes reporte={reporteSeleccionado} />
             </div>
             
             <div className="reporte-modal-footer">
@@ -769,4 +879,4 @@ const ReportesBasura = () => {
   );
 };
 
-export default ReportesBasura; 
+export default ReportesBasura;
