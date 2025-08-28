@@ -1,5 +1,14 @@
-// src/controllers/ReportesBacheoController.js - BACKEND LOGIC
-import { collection, getDocs, query, where, doc, updateDoc, orderBy } from 'firebase/firestore';
+// src/controllers/ReportesBacheoController.js - COMPLETO CON REAL-TIME
+import { 
+  collection, 
+  getDocs, 
+  query, 
+  where, 
+  doc, 
+  updateDoc, 
+  orderBy,
+  onSnapshot  // NUEVO para real-time
+} from 'firebase/firestore';
 import { db } from '../models/firebase';
 import { CATEGORIAS } from '../models/reporteModel';
 import { BrigadaController } from '../controllers/BrigadaController';
@@ -10,25 +19,80 @@ import { jsPDF } from 'jspdf';
  */
 export class ReportesBacheoController {
   
+  // NUEVO: Variables para manejar real-time
+  static activeListener = null;
+  
   /**
-   * Cargar todos los reportes de bacheo desde Firestore
-   * Los reportes se ordenan por fecha descendente (más nuevos primero)
+   * NUEVO: Iniciar escucha en tiempo real de reportes de bacheo
+   */
+  static iniciarEscuchaReportes(callback) {
+    try {
+      const reportesRef = collection(db, "reportes");
+      const q = query(reportesRef, where("categoria", "==", CATEGORIAS.BACHEO));
+      
+      this.activeListener = onSnapshot(q, (querySnapshot) => {
+        const reportesData = [];
+        querySnapshot.forEach((doc) => {
+          const data = doc.data();
+          reportesData.push({
+            id: doc.id,
+            ...data
+          });
+        });
+        
+        // Ordenar por fecha descendente
+        reportesData.sort((a, b) => {
+          const fechaA = this.parsearFecha(a.fecha);
+          const fechaB = this.parsearFecha(b.fecha);
+          return fechaB - fechaA;
+        });
+        
+        if (callback) {
+          callback({ success: true, data: reportesData });
+        }
+      }, (error) => {
+        console.error('Error en listener:', error);
+        if (callback) {
+          callback({ 
+            success: false, 
+            error: "Error al escuchar cambios en los reportes" 
+          });
+        }
+      });
+      
+      return this.activeListener;
+    } catch (error) {
+      console.error('Error al iniciar listener:', error);
+      return null;
+    }
+  }
+  
+  /**
+   * NUEVO: Detener la escucha en tiempo real
+   */
+  static detenerEscuchaReportes() {
+    if (this.activeListener) {
+      this.activeListener();
+      this.activeListener = null;
+    }
+  }
+
+  /**
+   * Cargar todos los reportes de bacheo desde Firestore (método original como fallback)
    */
   static async cargarReportes() {
     try {
       const reportesRef = collection(db, "reportes");
       
-      // Primero intentamos con orderBy, si falla usamos query simple
       let querySnapshot;
       try {
         const q = query(
           reportesRef, 
           where("categoria", "==", CATEGORIAS.BACHEO),
-          orderBy("fecha", "desc") // Ordenar por fecha descendente
+          orderBy("fecha", "desc")
         );
         querySnapshot = await getDocs(q);
       } catch (indexError) {
-        // Fallback: query sin orderBy
         const q = query(reportesRef, where("categoria", "==", CATEGORIAS.BACHEO));
         querySnapshot = await getDocs(q);
       }
@@ -42,11 +106,10 @@ export class ReportesBacheoController {
         });
       });
       
-      // Ordenamiento en el cliente para asegurar que los más nuevos estén arriba
       reportesData.sort((a, b) => {
         const fechaA = this.parsearFecha(a.fecha);
         const fechaB = this.parsearFecha(b.fecha);
-        return fechaB - fechaA; // Descendente (más nuevos primero)
+        return fechaB - fechaA;
       });
       
       return { success: true, data: reportesData };
@@ -60,19 +123,14 @@ export class ReportesBacheoController {
 
   /**
    * Obtener la URL de la imagen principal del reporte
-   * Maneja tanto el campo 'imagenes' (array) como 'foto' (string) para compatibilidad
    */
   static obtenerImagenPrincipal(reporte) {
-    // Priorizar el campo 'imagenes' (estructura actual)
     if (reporte.imagenes && Array.isArray(reporte.imagenes) && reporte.imagenes.length > 0) {
       return reporte.imagenes[0];
     }
-    
-    // Fallback al campo 'foto' para compatibilidad con versiones anteriores
     if (reporte.foto) {
       return reporte.foto;
     }
-    
     return null;
   }
 
@@ -88,17 +146,12 @@ export class ReportesBacheoController {
    */
   static obtenerTodasLasImagenes(reporte) {
     const imagenes = [];
-    
-    // Agregar imágenes del array 'imagenes'
     if (reporte.imagenes && Array.isArray(reporte.imagenes)) {
       imagenes.push(...reporte.imagenes);
     }
-    
-    // Agregar imagen del campo 'foto' si existe y no está ya en el array
     if (reporte.foto && !imagenes.includes(reporte.foto)) {
       imagenes.push(reporte.foto);
     }
-    
     return imagenes;
   }
 
@@ -114,7 +167,7 @@ export class ReportesBacheoController {
       } else if (fechaData) {
         return new Date(fechaData);
       } else {
-        return new Date(0); // Fecha por defecto muy antigua
+        return new Date(0);
       }
     } catch (e) {
       return new Date(0);
@@ -142,7 +195,7 @@ export class ReportesBacheoController {
    */
   static async asignarBrigadaReporte(reporteId, brigadaId) {
     if (!brigadaId || brigadaId === '') {
-      return { success: true }; // No hacer nada si no hay brigada seleccionada
+      return { success: true };
     }
 
     try {
@@ -229,21 +282,17 @@ export class ReportesBacheoController {
     try {
       const pdf = new jsPDF();
       
-      // Configuración de página
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(16);
       
-      // Título
       pdf.text(`Reporte de Bacheo - Folio: ${reporte.folio || 'N/A'}`, 15, 20);
       
-      // Detalles del reporte
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(12);
       
       let yPos = 40;
       const lineHeight = 10;
       
-      // Información del reporte
       pdf.text(`Fecha de reporte: ${this.formatearFecha(reporte.fecha)}`, 15, yPos);
       yPos += lineHeight;
       
@@ -253,19 +302,16 @@ export class ReportesBacheoController {
       pdf.text(`Dirección: ${reporte.direccion || 'No especificada'}`, 15, yPos);
       yPos += lineHeight;
       
-      // Fecha de resolución si existe
       if (reporte.fechaResolucion) {
         pdf.text(`Fecha de resolución: ${this.formatearFecha(reporte.fechaResolucion)}`, 15, yPos);
         yPos += lineHeight;
       }
       
-      // Brigada asignada si existe
       if (reporte.brigadaAsignada) {
         pdf.text(`Brigada asignada: ${reporte.brigadaAsignada.nombre}`, 15, yPos);
         yPos += lineHeight;
       }
       
-      // Comentarios si existen
       if (reporte.comentario) {
         yPos += lineHeight;
         pdf.setFont("helvetica", "bold");
@@ -278,7 +324,6 @@ export class ReportesBacheoController {
         yPos += (lineHeight * commentLines.length);
       }
       
-      // Agregar imagen si existe (usando la nueva función)
       const imagenPrincipal = this.obtenerImagenPrincipal(reporte);
       if (imagenPrincipal) {
         try {
@@ -293,7 +338,6 @@ export class ReportesBacheoController {
             yPos = 30;
           }
           
-          // Usar la imagen principal
           pdf.addImage(imagenPrincipal, 'JPEG', 15, yPos, 180, 100);
         } catch (imgError) {
           pdf.setFont("helvetica", "normal");
@@ -301,7 +345,6 @@ export class ReportesBacheoController {
         }
       }
       
-      // Agregar pie de página
       const pageCount = pdf.getNumberOfPages();
       for (let i = 1; i <= pageCount; i++) {
         pdf.setPage(i);
@@ -309,7 +352,6 @@ export class ReportesBacheoController {
         pdf.text(`Página ${i} de ${pageCount} - Generado el ${new Date().toLocaleDateString()}`, pdf.internal.pageSize.getWidth() / 2, pdf.internal.pageSize.getHeight() - 10, { align: 'center' });
       }
       
-      // Guardar el PDF
       pdf.save(`Reporte_Bacheo_${reporte.folio || reporte.id}.pdf`);
       
       return { success: true };
@@ -327,16 +369,13 @@ export class ReportesBacheoController {
    */
   static estaEnRangoFecha(fechaReporte, fechaInicio, fechaFin) {
     if (!fechaInicio && !fechaFin) {
-      return true; // Sin filtro de fecha
+      return true;
     }
     
     const fecha = this.parsearFecha(fechaReporte);
-    
-    // Convertir fechas de filtro a objetos Date
     const inicio = fechaInicio ? new Date(fechaInicio + 'T00:00:00') : null;
     const fin = fechaFin ? new Date(fechaFin + 'T23:59:59') : null;
     
-    // Aplicar filtros
     if (inicio && fecha < inicio) {
       return false;
     }
@@ -353,19 +392,16 @@ export class ReportesBacheoController {
    */
   static filtrarReportes(reportes, filtroEstado, fechaInicio = '', fechaFin = '') {
     return reportes.filter(reporte => {
-      // Filtro por estado
       if (filtroEstado !== 'todos' && reporte.estado !== filtroEstado) {
         return false;
       }
       
-      // Filtro por fecha
       if (!this.estaEnRangoFecha(reporte.fecha, fechaInicio, fechaFin)) {
         return false;
       }
       
       return true;
     }).sort((a, b) => {
-      // Asegurar que los reportes estén ordenados por fecha descendente
       const fechaA = this.parsearFecha(a.fecha);
       const fechaB = this.parsearFecha(b.fecha);
       return fechaB - fechaA;
@@ -387,7 +423,7 @@ export class ReportesBacheoController {
   }
 
   /**
-   * Obtener reportes por rango de fechas (función auxiliar para análisis)
+   * Obtener reportes por rango de fechas
    */
   static obtenerReportesPorRango(reportes, diasAtras = 30) {
     const hoy = new Date();
@@ -405,7 +441,6 @@ export class ReportesBacheoController {
    */
   static obtenerTendencias(reportes, periodo = 'semana') {
     const grupos = {};
-    const hoy = new Date();
     
     reportes.forEach(reporte => {
       const fecha = this.parsearFecha(reporte.fecha);
@@ -481,7 +516,7 @@ export class ReportesBacheoController {
   }
 
   /**
-   * Formatear fecha corta (solo día/mes/año)
+   * Formatear fecha corta
    */
   static formatearFechaCorta(fechaData) {
     try {

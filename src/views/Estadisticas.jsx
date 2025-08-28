@@ -1,12 +1,7 @@
 // src/views/Estadisticas.jsx
 import { useState, useEffect } from "react";
 import EstadisticasController from "../controllers/EstadisticasController";
-import { 
-  BarChart, Bar, PieChart, Pie, Cell, 
-  XAxis, YAxis, CartesianGrid, Tooltip, 
-  Legend, ResponsiveContainer,
-  LineChart, Line
-} from 'recharts';
+import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,LineChart, Line} from 'recharts';
 import "./Styles/estadisticas.css";
 
 const Estadisticas = () => {
@@ -121,31 +116,81 @@ const Estadisticas = () => {
     
   }, [reportes, filtroCategoria, filtroPeriodo, filtroColonia]);
   
-  // Función para renderizar la gráfica de pastel de categorías
+  // Función CORREGIDA para renderizar la gráfica de pastel de categorías
   const renderGraficaPastelCategorias = () => {
     if (reportesPorCategoria.length === 0) {
       return <div className="empty-chart">No hay datos disponibles</div>;
     }
+
+    // Filtrar solo categorías que tienen reportes (valor > 0)
+    const categoriesConReportes = reportesPorCategoria.filter(item => item.value > 0);
     
+    if (categoriesConReportes.length === 0) {
+      return <div className="empty-chart">No hay reportes para mostrar</div>;
+    }
+
+    // Función personalizada para las etiquetas
+    const renderCustomLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent, name, value }) => {
+      // Solo mostrar etiqueta si el porcentaje es mayor al 3%
+      if (percent < 0.03) return null;
+      
+      const RADIAN = Math.PI / 180;
+      const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
+      const x = cx + radius * Math.cos(-midAngle * RADIAN);
+      const y = cy + radius * Math.sin(-midAngle * RADIAN);
+
+      return (
+        <text 
+          x={x} 
+          y={y} 
+          fill="white" 
+          textAnchor={x > cx ? 'start' : 'end'} 
+          dominantBaseline="central"
+          fontSize="12"
+          fontWeight="bold"
+        >
+          {`${(percent * 100).toFixed(0)}%`}
+        </text>
+      );
+    };
+
     return (
-      <ResponsiveContainer width="100%" height={350}>
+      <ResponsiveContainer width="100%" height={400}>
         <PieChart>
           <Pie
-            data={reportesPorCategoria}
+            data={categoriesConReportes}
             cx="50%"
             cy="50%"
-            labelLine={true}
-            label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
-            outerRadius={130}
+            labelLine={false}
+            label={renderCustomLabel}
+            outerRadius={120}
             fill="#3a7bd5"
             dataKey="value"
+            startAngle={90}
+            endAngle={450}
           >
-            {reportesPorCategoria.map((entry, index) => (
+            {categoriesConReportes.map((entry, index) => (
               <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
             ))}
           </Pie>
-          <Tooltip formatter={(value) => [`${value} reportes`, 'Cantidad']} />
-          <Legend layout="vertical" verticalAlign="middle" align="right" />
+          <Tooltip 
+            formatter={(value, name) => [
+              `${value} reportes (${((value / totalReportes) * 100).toFixed(1)}%)`, 
+              name
+            ]} 
+          />
+          <Legend 
+            layout="vertical" 
+            verticalAlign="middle" 
+            align="right"
+            iconType="circle"
+            wrapperStyle={{ paddingLeft: '20px' }}
+            formatter={(value, entry) => (
+              <span style={{ color: entry.color }}>
+                {value}: {entry.payload.value} reportes
+              </span>
+            )}
+          />
         </PieChart>
       </ResponsiveContainer>
     );

@@ -1,4 +1,4 @@
-// src/views/PanelLateral.jsx - Con sistema de navegación desde notificaciones
+// src/views/PanelLateral.jsx - Con información de usuario bajo el logo
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import "./Styles/PanelLateral.css";
@@ -403,6 +403,24 @@ const PanelLateral = () => {
           >
             {expanded ? icons.chevronLeft : icons.chevronRight}
           </button>
+        </div>
+
+        {/* Información del usuario movida aquí desde abajo */}
+        <div className="user-profile">
+          <div className="profile-container">
+            <div className="profile-avatar">{currentUser.iniciales}</div>
+            {expanded && (
+              <div className="profile-info">
+                <div className="profile-name">{currentUser.nombre}</div>
+                <div className="profile-email">
+                  {currentUser.email !== currentUser.nombre ? currentUser.email : ''}
+                </div>
+                <div className="profile-role">
+                  {getRoleName(currentUser.rol)}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* PANEL DE NOTIFICACIONES CON NAVEGACIÓN */}

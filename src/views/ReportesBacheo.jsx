@@ -1,5 +1,5 @@
-// src/views/ReportesBacheo.jsx - FRONTEND COMPONENT CON NAVEGACIÓN
-import React, { useState, useEffect } from 'react';
+// src/views/ReportesBacheo.jsx - COMPLETO CON REAL-TIME
+import React, { useState, useEffect, useRef } from 'react';
 import { ReportesBacheoController } from '../controllers/ReportesBacheoController';
 import './Styles/reportes.css';
 
@@ -83,7 +83,6 @@ const GaleriaImagenes = ({ reporte }) => {
           }}
         />
         
-        {/* Controles de navegación para múltiples imágenes */}
         {todasLasImagenes.length > 1 && (
           <div className="controles-galeria">
             <button 
@@ -114,7 +113,6 @@ const GaleriaImagenes = ({ reporte }) => {
           </div>
         )}
         
-        {/* Contador de imágenes */}
         {todasLasImagenes.length > 1 && (
           <div className="contador-imagenes">
             {imagenActiva + 1} / {todasLasImagenes.length}
@@ -145,89 +143,104 @@ const ReportesBacheo = () => {
   const [mostrarFiltroFechas, setMostrarFiltroFechas] = useState(false);
   const [mostrarEstadisticas, setMostrarEstadisticas] = useState(true);
 
-  // ✅ NUEVO: Escuchar eventos de navegación desde notificaciones
+  // Referencia para el listener real-time
+  const unsubscribeRef = useRef(null);
+
+  // CAMBIADO: Hook principal para real-time listener
+  useEffect(() => {
+    let componenteMontado = true;
+    
+    const iniciarEscucha = () => {
+      setLoading(true);
+      
+      // Cargar brigadas
+      const cargarBrigadas = async () => {
+        const resultadoBrigadas = await ReportesBacheoController.cargarBrigadasDisponibles();
+        if (resultadoBrigadas.success && componenteMontado) {
+          setBrigadasDisponibles(resultadoBrigadas.data);
+        }
+      };
+      
+      cargarBrigadas();
+      
+      console.log('🚀 BACHEO: Iniciando listener desde componente...'); // AGREGAR LOG
+      
+      // Iniciar listener en tiempo real
+      const unsubscribe = ReportesBacheoController.iniciarEscuchaReportes((resultado) => {
+        console.log('🔔 BACHEO: Callback recibido en componente:', resultado.success ? 'ÉXITO' : 'ERROR'); // AGREGAR LOG
+        
+        if (!componenteMontado) {
+          console.log('⚠️  BACHEO: Componente desmontado, ignorando callback'); // AGREGAR LOG
+          return;
+        }
+        
+        if (resultado.success) {
+          console.log('📋 BACHEO: Actualizando estado con', resultado.data.length, 'reportes'); // AGREGAR LOG
+          setReportes(resultado.data);
+          setError(null);
+        } else {
+          console.error('❌ BACHEO: Error en callback:', resultado.error); // AGREGAR LOG
+          setError(resultado.error);
+        }
+        setLoading(false);
+      });
+      
+      unsubscribeRef.current = unsubscribe;
+      console.log('📌 BACHEO: Listener guardado en ref:', !!unsubscribe); // AGREGAR LOG
+    };
+    
+    iniciarEscucha();
+    
+    // Cleanup
+    return () => {
+      componenteMontado = false;
+      if (unsubscribeRef.current) {
+        unsubscribeRef.current();
+      }
+      ReportesBacheoController.detenerEscuchaReportes();
+    };
+  }, []);
+
+  // Escuchar eventos de navegación desde notificaciones
   useEffect(() => {
     const manejarEventoNotificacion = (event) => {
       const { reporteId, reporte, categoria } = event.detail;
       
-      console.log('🎯 Evento recibido para abrir reporte:', reporteId, categoria);
+      console.log('Evento recibido para abrir reporte:', reporteId, categoria);
       
-      // Verificar si este componente maneja esta categoría
       const categoriasManejadas = ['Bacheo', 'Baches'];
       if (!categoriasManejadas.includes(categoria)) {
-        return; // Este componente no maneja esta categoría
+        return;
       }
       
-      // Buscar el reporte en la lista actual
       const reporteEncontrado = reportes.find(r => r.id === reporteId);
       
       if (reporteEncontrado) {
-        console.log('✅ Reporte encontrado, abriendo modal...');
+        console.log('Reporte encontrado, abriendo modal...');
         setReporteSeleccionado(reporteEncontrado);
-        
-        // Scroll hacia arriba para mejor visualización
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        
-        // Mensaje de confirmación
         setMensajeExito(`Mostrando reporte desde notificación: ${reporteEncontrado.folio}`);
         setTimeout(() => setMensajeExito(null), 4000);
-      } else {
-        console.log('⚠️ Reporte no encontrado en la lista actual, recargando...');
-        
-        // Si no se encuentra, recargar los datos y luego abrir
-        cargarDatosIniciales().then(() => {
-          // Intentar nuevamente después de recargar
-          setTimeout(() => {
-            const reporteRecargado = reportes.find(r => r.id === reporteId);
-            if (reporteRecargado) {
-              setReporteSeleccionado(reporteRecargado);
-              setMensajeExito(`Mostrando reporte: ${reporteRecargado.folio}`);
-              setTimeout(() => setMensajeExito(null), 4000);
-            }
-          }, 500);
-        });
       }
     };
 
-    // Agregar el listener
     window.addEventListener('abrirReporteDesdeNotificacion', manejarEventoNotificacion);
     
-    // Cleanup
     return () => {
       window.removeEventListener('abrirReporteDesdeNotificacion', manejarEventoNotificacion);
     };
-  }, [reportes]); // Depende de reportes para buscar correctamente
+  }, [reportes]);
 
-  // Cargar datos iniciales
+  // NUEVO: Sincronizar reporteSeleccionado con los cambios en la lista
   useEffect(() => {
-    cargarDatosIniciales();
-  }, []);
-
-  const cargarDatosIniciales = async () => {
-    setLoading(true);
-    setError(null);
-    
-    // Cargar reportes
-    const resultadoReportes = await ReportesBacheoController.cargarReportes();
-    if (resultadoReportes.success) {
-      setReportes(resultadoReportes.data);
-      setError(null);
-    } else {
-      setError(resultadoReportes.error);
+    if (reporteSeleccionado) {
+      const reporteActualizado = reportes.find(r => r.id === reporteSeleccionado.id);
+      if (reporteActualizado) {
+        console.log('🔄 BACHEO: Sincronizando reporte seleccionado'); // AGREGAR LOG
+        setReporteSeleccionado(reporteActualizado);
+      }
     }
-    
-    // Cargar brigadas
-    const resultadoBrigadas = await ReportesBacheoController.cargarBrigadasDisponibles();
-    if (resultadoBrigadas.success) {
-      setBrigadasDisponibles(resultadoBrigadas.data);
-    }
-    
-    setLoading(false);
-  };
-
-  // Resto de las funciones del componente original...
-  // (incluir todas las funciones existentes: limpiarFiltrosFecha, aplicarFiltroPreestablecido, 
-  // asignarBrigadaReporte, desasignarReporte, actualizarEstadoReporte, generarPDF, etc.)
+  }, [reportes, reporteSeleccionado?.id]);
 
   // Limpiar filtros de fecha
   const limpiarFiltrosFecha = () => {
@@ -278,37 +291,6 @@ const ReportesBacheo = () => {
 
     if (resultado.success) {
       setMensajeExito(`Reporte asignado exitosamente a ${resultado.data.brigadaNombre}`);
-      
-      // Actualizar el reporte seleccionado localmente
-      if (reporteSeleccionado && reporteSeleccionado.id === reporteId) {
-        const brigadaAsignada = brigadasDisponibles.find(b => b.id === brigadaId);
-        setReporteSeleccionado({
-          ...reporteSeleccionado,
-          estado: 'asignado',
-          brigadaAsignada: {
-            id: brigadaId,
-            nombre: brigadaAsignada?.nombre || 'Brigada',
-            tipo: brigadaAsignada?.tipo || '',
-            fechaAsignacion: new Date()
-          }
-        });
-      }
-      
-      // Actualizar la lista de reportes
-      setReportes(reportes.map(reporte => 
-        reporte.id === reporteId ? 
-        {
-          ...reporte,
-          estado: 'asignado',
-          brigadaAsignada: {
-            id: brigadaId,
-            nombre: resultado.data.brigadaNombre,
-            fechaAsignacion: new Date()
-          }
-        } : 
-        reporte
-      ));
-      
       setTimeout(() => setMensajeExito(null), 3000);
     } else {
       setError(resultado.error);
@@ -335,22 +317,6 @@ const ReportesBacheo = () => {
 
     if (resultado.success) {
       setMensajeExito("Reporte desasignado correctamente");
-      
-      // Actualizar localmente
-      if (reporteSeleccionado && reporteSeleccionado.id === reporte.id) {
-        setReporteSeleccionado({
-          ...reporteSeleccionado,
-          estado: 'pendiente',
-          brigadaAsignada: null
-        });
-      }
-      
-      setReportes(reportes.map(r => 
-        r.id === reporte.id ? 
-        { ...r, estado: 'pendiente', brigadaAsignada: null } : 
-        r
-      ));
-      
       setTimeout(() => setMensajeExito(null), 3000);
     } else {
       setError(resultado.error);
@@ -367,24 +333,6 @@ const ReportesBacheo = () => {
     );
     
     if (resultado.success) {
-      // Actualizar el reporte seleccionado
-      setReporteSeleccionado({
-        ...reporteSeleccionado,
-        estado: nuevoEstado,
-        ...(resultado.data.fechaResolucion ? { fechaResolucion: { seconds: Math.floor(Date.now() / 1000) } } : {})
-      });
-      
-      // Actualizar la lista de reportes
-      setReportes(reportes.map(reporte => 
-        reporte.id === reporteSeleccionado.id ? 
-        {
-          ...reporte,
-          estado: nuevoEstado,
-          ...(resultado.data.fechaResolucion ? { fechaResolucion: { seconds: Math.floor(Date.now() / 1000) } } : {})
-        } : 
-        reporte
-      ));
-      
       setMensajeExito(`El estado del reporte ha sido actualizado a "${nuevoEstado}".`);
       setTimeout(() => setMensajeExito(null), 3000);
     } else {
@@ -444,7 +392,7 @@ const ReportesBacheo = () => {
           <i className="fas fa-exclamation-triangle"></i>
         </div>
         <p className="error-message">{error}</p>
-        <button className="btn-retry" onClick={cargarDatosIniciales}>
+        <button className="btn-retry" onClick={() => window.location.reload()}>
           <i className="fas fa-sync"></i> Intentar nuevamente
         </button>
       </div>

@@ -581,17 +581,17 @@ body {
 .panel-admin-card.resueltos {
   border-left-color: var(--success-color);
 }
-
 .panel-card-icon {
-  font-size: 1.8rem;
-  margin-right: 1rem;
+  font-size: 1.4rem !important; /* Reducido de 1.8rem */
+  width: 40px !important; /* Reducido de 52px */
+  height: 40px !important; /* Reducido de 52px */
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
+  border-radius: 50%; /* Mantener circular */
   color: white;
+  margin-right: 1rem;
+  flex-shrink: 0;
 }
 
 .panel-admin-card.total .panel-card-icon {
