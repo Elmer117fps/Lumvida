@@ -1,5 +1,5 @@
-// src/views/ReportesBasura.jsx - FRONTEND COMPONENT CON NAVEGACIÓN Y DISEÑO COMPLETO
-import React, { useState, useEffect } from 'react';
+// src/views/ReportesBasura.jsx - COMPLETO CON REAL-TIME
+import React, { useState, useEffect, useRef } from 'react';
 import { ReportesBasuraController } from '../controllers/ReportesBasuraController';
 import './Styles/reportes.css';
 
@@ -63,9 +63,7 @@ const EstadoTag = ({ estado }) => {
 // Componente para mostrar galería de imágenes
 const GaleriaImagenes = ({ reporte }) => {
   const [imagenActiva, setImagenActiva] = useState(0);
-  const todasLasImagenes = ReportesBasuraController.obtenerTodasLasImagenes ? 
-    ReportesBasuraController.obtenerTodasLasImagenes(reporte) : 
-    (reporte.foto ? [reporte.foto] : []);
+  const todasLasImagenes = ReportesBasuraController.obtenerTodasLasImagenes(reporte);
   
   if (!todasLasImagenes || todasLasImagenes.length === 0) {
     return null;
@@ -85,7 +83,6 @@ const GaleriaImagenes = ({ reporte }) => {
           }}
         />
         
-        {/* Controles de navegación para múltiples imágenes */}
         {todasLasImagenes.length > 1 && (
           <div className="controles-galeria">
             <button 
@@ -116,7 +113,6 @@ const GaleriaImagenes = ({ reporte }) => {
           </div>
         )}
         
-        {/* Contador de imágenes */}
         {todasLasImagenes.length > 1 && (
           <div className="contador-imagenes">
             {imagenActiva + 1} / {todasLasImagenes.length}
@@ -147,85 +143,104 @@ const ReportesBasura = () => {
   const [mostrarFiltroFechas, setMostrarFiltroFechas] = useState(false);
   const [mostrarEstadisticas, setMostrarEstadisticas] = useState(true);
 
-  // ✅ NUEVO: Escuchar eventos de navegación desde notificaciones
+  // Referencia para el listener real-time
+  const unsubscribeRef = useRef(null);
+
+  // Hook principal para real-time listener
+  useEffect(() => {
+    let componenteMontado = true;
+    
+    const iniciarEscucha = () => {
+      setLoading(true);
+      
+      // Cargar brigadas
+      const cargarBrigadas = async () => {
+        const resultadoBrigadas = await ReportesBasuraController.cargarBrigadasDisponibles();
+        if (resultadoBrigadas.success && componenteMontado) {
+          setBrigadasDisponibles(resultadoBrigadas.data);
+        }
+      };
+      
+      cargarBrigadas();
+      
+      console.log('🚀 BASURA: Iniciando listener desde componente...');
+      
+      // Iniciar listener en tiempo real
+      const unsubscribe = ReportesBasuraController.iniciarEscuchaReportes((resultado) => {
+        console.log('🔔 BASURA: Callback recibido en componente:', resultado.success ? 'ÉXITO' : 'ERROR');
+        
+        if (!componenteMontado) {
+          console.log('⚠️  BASURA: Componente desmontado, ignorando callback');
+          return;
+        }
+        
+        if (resultado.success) {
+          console.log('📋 BASURA: Actualizando estado con', resultado.data.length, 'reportes');
+          setReportes(resultado.data);
+          setError(null);
+        } else {
+          console.error('❌ BASURA: Error en callback:', resultado.error);
+          setError(resultado.error);
+        }
+        setLoading(false);
+      });
+      
+      unsubscribeRef.current = unsubscribe;
+      console.log('📌 BASURA: Listener guardado en ref:', !!unsubscribe);
+    };
+    
+    iniciarEscucha();
+    
+    // Cleanup
+    return () => {
+      componenteMontado = false;
+      if (unsubscribeRef.current) {
+        unsubscribeRef.current();
+      }
+      ReportesBasuraController.detenerEscuchaReportes();
+    };
+  }, []);
+
+  // Sincronizar reporteSeleccionado con los cambios en la lista
+  useEffect(() => {
+    if (reporteSeleccionado) {
+      const reporteActualizado = reportes.find(r => r.id === reporteSeleccionado.id);
+      if (reporteActualizado) {
+        console.log('🔄 BASURA: Sincronizando reporte seleccionado');
+        setReporteSeleccionado(reporteActualizado);
+      }
+    }
+  }, [reportes, reporteSeleccionado?.id]);
+
+  // Escuchar eventos de navegación desde notificaciones
   useEffect(() => {
     const manejarEventoNotificacion = (event) => {
       const { reporteId, reporte, categoria } = event.detail;
       
-      console.log('🎯 Evento recibido para abrir reporte:', reporteId, categoria);
+      console.log('Evento recibido para abrir reporte:', reporteId, categoria);
       
-      // Verificar si este componente maneja esta categoría
       const categoriasManejadas = ['Basura Acumulada', 'Basura'];
       if (!categoriasManejadas.includes(categoria)) {
-        return; // Este componente no maneja esta categoría
+        return;
       }
       
-      // Buscar el reporte en la lista actual
       const reporteEncontrado = reportes.find(r => r.id === reporteId);
       
       if (reporteEncontrado) {
-        console.log('✅ Reporte encontrado, abriendo modal...');
+        console.log('Reporte encontrado, abriendo modal...');
         setReporteSeleccionado(reporteEncontrado);
-        
-        // Scroll hacia arriba para mejor visualización
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        
-        // Mensaje de confirmación
         setMensajeExito(`Mostrando reporte desde notificación: ${reporteEncontrado.folio}`);
         setTimeout(() => setMensajeExito(null), 4000);
-      } else {
-        console.log('⚠️ Reporte no encontrado en la lista actual, recargando...');
-        
-        // Si no se encuentra, recargar los datos y luego abrir
-        cargarDatosIniciales().then(() => {
-          // Intentar nuevamente después de recargar
-          setTimeout(() => {
-            const reporteRecargado = reportes.find(r => r.id === reporteId);
-            if (reporteRecargado) {
-              setReporteSeleccionado(reporteRecargado);
-              setMensajeExito(`Mostrando reporte: ${reporteRecargado.folio}`);
-              setTimeout(() => setMensajeExito(null), 4000);
-            }
-          }, 500);
-        });
       }
     };
 
-    // Agregar el listener
     window.addEventListener('abrirReporteDesdeNotificacion', manejarEventoNotificacion);
     
-    // Cleanup
     return () => {
       window.removeEventListener('abrirReporteDesdeNotificacion', manejarEventoNotificacion);
     };
-  }, [reportes]); // Depende de reportes para buscar correctamente
-
-  // Cargar datos iniciales
-  useEffect(() => {
-    cargarDatosIniciales();
-  }, []);
-
-  const cargarDatosIniciales = async () => {
-    setLoading(true);
-    setError(null);
-    
-    // Cargar reportes
-    const resultadoReportes = await ReportesBasuraController.cargarReportes();
-    if (resultadoReportes.success) {
-      setReportes(resultadoReportes.data);
-      setError(null);
-    } else {
-      setError(resultadoReportes.error);
-    }
-    
-    // Cargar brigadas
-    const resultadoBrigadas = await ReportesBasuraController.cargarBrigadasDisponibles();
-    if (resultadoBrigadas.success) {
-      setBrigadasDisponibles(resultadoBrigadas.data);
-    }
-    
-    setLoading(false);
-  };
+  }, [reportes]);
 
   // Limpiar filtros de fecha
   const limpiarFiltrosFecha = () => {
@@ -268,7 +283,7 @@ const ReportesBasura = () => {
     }
   };
 
-  // Asignar brigada a reporte
+  // Asignar brigada a reporte - SIN actualizaciones manuales
   const asignarBrigadaReporte = async (reporteId, brigadaId) => {
     setAsignandoBrigada(true);
 
@@ -276,37 +291,6 @@ const ReportesBasura = () => {
 
     if (resultado.success) {
       setMensajeExito(`Reporte asignado exitosamente a ${resultado.data.brigadaNombre}`);
-      
-      // Actualizar el reporte seleccionado localmente
-      if (reporteSeleccionado && reporteSeleccionado.id === reporteId) {
-        const brigadaAsignada = brigadasDisponibles.find(b => b.id === brigadaId);
-        setReporteSeleccionado({
-          ...reporteSeleccionado,
-          estado: 'asignado',
-          brigadaAsignada: {
-            id: brigadaId,
-            nombre: brigadaAsignada?.nombre || 'Brigada',
-            tipo: brigadaAsignada?.tipo || '',
-            fechaAsignacion: new Date()
-          }
-        });
-      }
-      
-      // Actualizar la lista de reportes
-      setReportes(reportes.map(reporte => 
-        reporte.id === reporteId ? 
-        {
-          ...reporte,
-          estado: 'asignado',
-          brigadaAsignada: {
-            id: brigadaId,
-            nombre: resultado.data.brigadaNombre,
-            fechaAsignacion: new Date()
-          }
-        } : 
-        reporte
-      ));
-      
       setTimeout(() => setMensajeExito(null), 3000);
     } else {
       setError(resultado.error);
@@ -315,7 +299,7 @@ const ReportesBasura = () => {
     setAsignandoBrigada(false);
   };
 
-  // Desasignar reporte de brigada
+  // Desasignar reporte de brigada - SIN actualizaciones manuales
   const desasignarReporte = async (reporte) => {
     if (!reporte.brigadaAsignada?.id) {
       setError("Este reporte no tiene brigada asignada");
@@ -333,29 +317,13 @@ const ReportesBasura = () => {
 
     if (resultado.success) {
       setMensajeExito("Reporte desasignado correctamente");
-      
-      // Actualizar localmente
-      if (reporteSeleccionado && reporteSeleccionado.id === reporte.id) {
-        setReporteSeleccionado({
-          ...reporteSeleccionado,
-          estado: 'pendiente',
-          brigadaAsignada: null
-        });
-      }
-      
-      setReportes(reportes.map(r => 
-        r.id === reporte.id ? 
-        { ...r, estado: 'pendiente', brigadaAsignada: null } : 
-        r
-      ));
-      
       setTimeout(() => setMensajeExito(null), 3000);
     } else {
       setError(resultado.error);
     }
   };
 
-  // Actualizar estado del reporte
+  // Actualizar estado del reporte - SIN actualizaciones manuales
   const actualizarEstadoReporte = async (nuevoEstado) => {
     setActualizandoEstado(true);
     
@@ -365,24 +333,6 @@ const ReportesBasura = () => {
     );
     
     if (resultado.success) {
-      // Actualizar el reporte seleccionado
-      setReporteSeleccionado({
-        ...reporteSeleccionado,
-        estado: nuevoEstado,
-        ...(resultado.data.fechaResolucion ? { fechaResolucion: { seconds: Math.floor(Date.now() / 1000) } } : {})
-      });
-      
-      // Actualizar la lista de reportes
-      setReportes(reportes.map(reporte => 
-        reporte.id === reporteSeleccionado.id ? 
-        {
-          ...reporte,
-          estado: nuevoEstado,
-          ...(resultado.data.fechaResolucion ? { fechaResolucion: { seconds: Math.floor(Date.now() / 1000) } } : {})
-        } : 
-        reporte
-      ));
-      
       setMensajeExito(`El estado del reporte ha sido actualizado a "${nuevoEstado}".`);
       setTimeout(() => setMensajeExito(null), 3000);
     } else {
@@ -442,7 +392,7 @@ const ReportesBasura = () => {
           <i className="fas fa-exclamation-triangle"></i>
         </div>
         <p className="error-message">{error}</p>
-        <button className="btn-retry" onClick={cargarDatosIniciales}>
+        <button className="btn-retry" onClick={() => window.location.reload()}>
           <i className="fas fa-sync"></i> Intentar nuevamente
         </button>
       </div>
@@ -451,14 +401,12 @@ const ReportesBasura = () => {
 
   return (
     <div className="reportes-app">
-      {/* Mensaje de éxito */}
       {mensajeExito && (
         <div className="mensaje-exito-global">
           <i className="fas fa-check-circle"></i> {mensajeExito}
         </div>
       )}
 
-      {/* Panel Administrativo */}
       <div className="panel-admin">
         <div className="panel-admin-header">
           <div className="panel-admin-header-left">
@@ -483,42 +431,27 @@ const ReportesBasura = () => {
           </button>
         </div>
 
-        {/* Panel de Filtros de Fecha */}
         {mostrarFiltroFechas && (
           <div className="filtros-fecha-panel">
             <div className="filtros-fecha-header">
               <h3><i className="fas fa-calendar-alt"></i> Filtrar por período</h3>
             </div>
             
-            {/* Filtros rápidos */}
             <div className="filtros-rapidos">
-              <button 
-                className="btn-filtro-rapido"
-                onClick={() => aplicarFiltroPreestablecido('hoy')}
-              >
+              <button className="btn-filtro-rapido" onClick={() => aplicarFiltroPreestablecido('hoy')}>
                 Hoy
               </button>
-              <button 
-                className="btn-filtro-rapido"
-                onClick={() => aplicarFiltroPreestablecido('semana')}
-              >
+              <button className="btn-filtro-rapido" onClick={() => aplicarFiltroPreestablecido('semana')}>
                 Esta semana
               </button>
-              <button 
-                className="btn-filtro-rapido"
-                onClick={() => aplicarFiltroPreestablecido('mes')}
-              >
+              <button className="btn-filtro-rapido" onClick={() => aplicarFiltroPreestablecido('mes')}>
                 Este mes
               </button>
-              <button 
-                className="btn-filtro-rapido"
-                onClick={() => aplicarFiltroPreestablecido('ultimos30')}
-              >
+              <button className="btn-filtro-rapido" onClick={() => aplicarFiltroPreestablecido('ultimos30')}>
                 Últimos 30 días
               </button>
             </div>
             
-            {/* Filtro personalizado */}
             <div className="filtro-personalizado">
               <div className="fecha-input-group">
                 <div className="fecha-input">
@@ -552,7 +485,6 @@ const ReportesBasura = () => {
               </div>
             </div>
             
-            {/* Indicador de filtro activo */}
             {(filtroFechaInicio || filtroFechaFin) && (
               <div className="filtro-activo-indicator">
                 <i className="fas fa-filter"></i>
@@ -564,13 +496,9 @@ const ReportesBasura = () => {
           </div>
         )}
         
-        {/* Estadísticas - Colapsables */}
         {mostrarEstadisticas && (
           <div className="panel-admin-cards">
-            <div 
-              className={`panel-admin-card total ${filtroEstado === 'todos' ? 'active' : ''}`}
-              onClick={() => setFiltroEstado('todos')}
-            >
+            <div className={`panel-admin-card total ${filtroEstado === 'todos' ? 'active' : ''}`} onClick={() => setFiltroEstado('todos')}>
               <div className="panel-card-icon"><i className="fas fa-clipboard-list"></i></div>
               <div className="panel-card-content">
                 <div className="panel-card-title">Total Reportes</div>
@@ -578,10 +506,7 @@ const ReportesBasura = () => {
               </div>
             </div>
             
-            <div 
-              className={`panel-admin-card pendientes ${filtroEstado === 'pendiente' ? 'active' : ''}`}
-              onClick={() => setFiltroEstado('pendiente')}
-            >
+            <div className={`panel-admin-card pendientes ${filtroEstado === 'pendiente' ? 'active' : ''}`} onClick={() => setFiltroEstado('pendiente')}>
               <div className="panel-card-icon"><i className="fas fa-clock"></i></div>
               <div className="panel-card-content">
                 <div className="panel-card-title">Pendientes</div>
@@ -589,10 +514,7 @@ const ReportesBasura = () => {
               </div>
             </div>
             
-            <div 
-              className={`panel-admin-card en-revision ${filtroEstado === 'en revisión' ? 'active' : ''}`}
-              onClick={() => setFiltroEstado('en revisión')}
-            >
+            <div className={`panel-admin-card en-revision ${filtroEstado === 'en revisión' ? 'active' : ''}`} onClick={() => setFiltroEstado('en revisión')}>
               <div className="panel-card-icon"><i className="fas fa-search"></i></div>
               <div className="panel-card-content">
                 <div className="panel-card-title">En Revisión</div>
@@ -600,10 +522,7 @@ const ReportesBasura = () => {
               </div>
             </div>
             
-            <div 
-              className={`panel-admin-card asignados ${filtroEstado === 'asignado' ? 'active' : ''}`}
-              onClick={() => setFiltroEstado('asignado')}
-            >
+            <div className={`panel-admin-card asignados ${filtroEstado === 'asignado' ? 'active' : ''}`} onClick={() => setFiltroEstado('asignado')}>
               <div className="panel-card-icon"><i className="fas fa-user-check"></i></div>
               <div className="panel-card-content">
                 <div className="panel-card-title">Asignados</div>
@@ -611,10 +530,7 @@ const ReportesBasura = () => {
               </div>
             </div>
             
-            <div 
-              className={`panel-admin-card en-proceso ${filtroEstado === 'en_proceso' ? 'active' : ''}`}
-              onClick={() => setFiltroEstado('en_proceso')}
-            >
+            <div className={`panel-admin-card en-proceso ${filtroEstado === 'en_proceso' ? 'active' : ''}`} onClick={() => setFiltroEstado('en_proceso')}>
               <div className="panel-card-icon"><i className="fas fa-sync-alt"></i></div>
               <div className="panel-card-content">
                 <div className="panel-card-title">En Proceso</div>
@@ -622,10 +538,7 @@ const ReportesBasura = () => {
               </div>
             </div>
             
-            <div 
-              className={`panel-admin-card resueltos ${filtroEstado === 'resuelto' || filtroEstado === 'completado' ? 'active' : ''}`}
-              onClick={() => setFiltroEstado('resuelto')}
-            >
+            <div className={`panel-admin-card resueltos ${filtroEstado === 'resuelto' || filtroEstado === 'completado' ? 'active' : ''}`} onClick={() => setFiltroEstado('resuelto')}>
               <div className="panel-card-icon"><i className="fas fa-check-circle"></i></div>
               <div className="panel-card-content">
                 <div className="panel-card-title">Resueltos</div>
@@ -636,7 +549,6 @@ const ReportesBasura = () => {
         )}
       </div>
       
-      {/* Lista de reportes */}
       <div className="reportes-content">
         {reportesFiltrados.length === 0 ? (
           <div className="no-reports">
@@ -718,7 +630,6 @@ const ReportesBasura = () => {
         )}
       </div>
       
-      {/* Modal de detalle */}
       {reporteSeleccionado && (
         <div className="reporte-modal">
           <div className="reporte-modal-content">
@@ -773,7 +684,6 @@ const ReportesBasura = () => {
                   </div>
                 </div>
                 
-                {/* Sección de brigada para reportes asignados */}
                 {reporteSeleccionado.estado === 'asignado' && (
                   <div className="reporte-campo">
                     <div className="reporte-campo-label">Brigada Asignada:</div>
@@ -819,7 +729,6 @@ const ReportesBasura = () => {
                   </div>
                 )}
                 
-                {/* Fecha de resolución */}
                 {(reporteSeleccionado.estado === 'resuelto' || reporteSeleccionado.estado === 'completado') && reporteSeleccionado.fechaResolucion && (
                   <div className="reporte-campo">
                     <div className="reporte-campo-label">Fecha de resolución:</div>
@@ -848,7 +757,6 @@ const ReportesBasura = () => {
                 )}
               </div>
               
-              {/* Galería de imágenes actualizada */}
               <GaleriaImagenes reporte={reporteSeleccionado} />
             </div>
             

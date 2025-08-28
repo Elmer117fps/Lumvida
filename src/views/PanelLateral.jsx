@@ -34,7 +34,7 @@ const PanelLateral = () => {
     id: null
   });
   
-  // Estados para notificaciones - SIMPLIFICADOS
+  // Estados para notificaciones
   const [contadorNotificaciones, setContadorNotificaciones] = useState(0);
   const [notificaciones, setNotificaciones] = useState([]);
   const [mostrarNotificaciones, setMostrarNotificaciones] = useState(false);
@@ -71,7 +71,7 @@ const PanelLateral = () => {
     drenaje: '💧'
   };
 
-  // Callback SIMPLIFICADO para manejar nuevas notificaciones
+  // Callback para manejar nuevas notificaciones
   const manejarNuevaNotificacion = (notificacion, evento) => {
     if (evento && evento.tipo === 'actualizar_contador') {
       setContadorNotificaciones(NotificacionesController.obtenerContadorNoLeidas());
@@ -80,16 +80,13 @@ const PanelLateral = () => {
     }
 
     if (notificacion) {
-      console.log('🔔 Nueva notificación:', notificacion);
       setContadorNotificaciones(NotificacionesController.obtenerContadorNoLeidas());
       setNotificaciones(NotificacionesController.obtenerNotificaciones());
     }
   };
 
-  // ✅ NUEVA FUNCIÓN: Manejar clic en notificación para navegar
+  // Manejar clic en notificación para navegar
   const manejarClicNotificacion = (notificacion) => {
-    console.log('🔔 Clic en notificación:', notificacion);
-    
     // Usar el controlador para navegar
     const navegacionExitosa = NotificacionesController.navegarAReporte(
       notificacion,
@@ -146,6 +143,8 @@ const PanelLateral = () => {
         });
 
         // Cargar permisos
+        const permisosRolPorDefecto = PermisosController.obtenerPermisosModulos(rol);
+        
         try {
           const permisosResponse = await PermisosController.obtenerPermisosUsuario(userId);
           
@@ -163,14 +162,13 @@ const PanelLateral = () => {
               setUsuarioYaInicializado(true);
             }
           } else {
-            console.error("Error al cargar permisos:", permisosResponse.error);
-            const permisosRol = PermisosController.obtenerPermisosModulos(rol);
-            setModulosPermitidos(permisosRol);
+            // Usar permisos por defecto del rol
+            setModulosPermitidos(permisosRolPorDefecto);
             
             if (!usuarioYaInicializado) {
-              if (activeItem === 'dashboard' && !permisosRol.includes('dashboard')) {
-                if (permisosRol.length > 0) {
-                  setActiveItem(permisosRol[0]);
+              if (activeItem === 'dashboard' && !permisosRolPorDefecto.includes('dashboard')) {
+                if (permisosRolPorDefecto.length > 0) {
+                  setActiveItem(permisosRolPorDefecto[0]);
                 }
               }
               setUsuarioYaInicializado(true);
@@ -178,27 +176,24 @@ const PanelLateral = () => {
           }
         } catch (permisosError) {
           console.error("Error grave al cargar permisos:", permisosError);
-          const permisosRol = PermisosController.obtenerPermisosModulos(rol);
-          setModulosPermitidos(permisosRol);
+          
+          // Usar permisos por defecto como emergencia
+          setModulosPermitidos(permisosRolPorDefecto);
+          
           if (!usuarioYaInicializado) {
             setUsuarioYaInicializado(true);
           }
         }
 
-        // 🔔 CONFIGURAR NOTIFICACIONES SIMPLIFICADAS
+        // Configurar notificaciones
         try {
           await NotificacionesController.solicitarPermisosNotificacion();
           
-          console.log('🔔 Inicializando notificaciones con rol:', rol);
           const resultado = NotificacionesController.inicializar(manejarNuevaNotificacion, rol);
           
           if (resultado.success) {
             setNotificaciones(NotificacionesController.obtenerNotificaciones());
             setContadorNotificaciones(NotificacionesController.obtenerContadorNoLeidas());
-            console.log('✅ Notificaciones configuradas');
-            
-            // DEBUGGING: Mostrar estado del sistema
-            console.log('🔍 Estado del sistema:', NotificacionesController.obtenerEstado());
           }
         } catch (notifError) {
           console.error('Error al configurar notificaciones:', notifError);
@@ -230,22 +225,24 @@ const PanelLateral = () => {
     return () => {
       NotificacionesController.removerCallback(manejarNuevaNotificacion);
     };
-  }, [navigate, activeItem, usuarioYaInicializado]);
+  }, [navigate, usuarioYaInicializado]);
 
-  // Toggle notificaciones SIN auto-marcar
+  // Toggle notificaciones
   const toggleNotificaciones = () => {
     setMostrarNotificaciones(!mostrarNotificaciones);
-    
-    // REMOVIDO: No marcar automáticamente como leídas
-    // Solo abrir/cerrar el panel
   };
 
   const handleItemClick = (id) => {
     if (modulosPermitidos.includes(id)) {
       setActiveItem(id);
-      console.log("Cambiando a módulo:", id);
     } else {
-      console.warn("Módulo no disponible:", id);
+      // Intentar recargar permisos si el módulo no está disponible
+      const permisosActuales = PermisosController.obtenerPermisosModulos(currentUser.rol);
+      
+      if (permisosActuales.includes(id)) {
+        setModulosPermitidos(permisosActuales);
+        setActiveItem(id);
+      }
     }
   };
 
@@ -313,8 +310,6 @@ const PanelLateral = () => {
   }, []);
 
   const renderContent = () => {
-    console.log("Renderizando contenido con activeItem:", activeItem);
-    
     if (!modulosPermitidos.includes(activeItem)) {
       if (modulosPermitidos.length > 0) {
         setActiveItem(modulosPermitidos[0]);
@@ -405,7 +400,7 @@ const PanelLateral = () => {
           </button>
         </div>
 
-        {/* Información del usuario movida aquí desde abajo */}
+        {/* Información del usuario */}
         <div className="user-profile">
           <div className="profile-container">
             <div className="profile-avatar">{currentUser.iniciales}</div>
@@ -423,7 +418,7 @@ const PanelLateral = () => {
           </div>
         </div>
 
-        {/* PANEL DE NOTIFICACIONES CON NAVEGACIÓN */}
+        {/* Panel de notificaciones */}
         <div className={`notifications-container ${expanded ? '' : 'hidden'}`}>
           <div 
             className="notifications-box"
@@ -440,7 +435,7 @@ const PanelLateral = () => {
             )}
           </div>
           
-          {/* PANEL DESPLEGABLE CON NAVEGACIÓN */}
+          {/* Panel desplegable de notificaciones */}
           {mostrarNotificaciones && (
             <div className="notifications-dropdown">
               <div className="notifications-header">
@@ -493,7 +488,6 @@ const PanelLateral = () => {
                           <i className="fas fa-external-link-alt"></i>
                         </button>
                         
-                        {/* LA PALOMITA existente */}
                         {!notif.leida && (
                           <button 
                             className="btn-marcar-leida"
@@ -532,7 +526,7 @@ const PanelLateral = () => {
         <nav className="sidebar-menu">
           {loading ? (
             <div className="loading-menu">
-              <span>Cargando...</span>
+              
             </div>
           ) : (
             <ul className="menu-list">
@@ -596,16 +590,12 @@ const PanelLateral = () => {
 // Función auxiliar para obtener icono de categoría
 function getIconoCategoria(categoria) {
   const iconos = {
-    // Alumbrado
     'Alumbrado Público': '💡',
     'Alumbrado': '💡',
-    // Bacheo
     'Bacheo': '🛣️',
     'Baches': '🛣️',
-    // Basura
     'Basura Acumulada': '🗑️',
     'Basura': '🗑️',
-    // Drenaje (todas las variaciones)
     'Drenaje Obstruido': '💧',
     'Drenajes Obstruidos': '💧',
     'Drenaje': '💧',

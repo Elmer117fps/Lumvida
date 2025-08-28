@@ -1,5 +1,14 @@
-// src/controllers/ReportesDrenajeController.js - BACKEND LOGIC
-import { collection, getDocs, query, where, doc, updateDoc, orderBy } from 'firebase/firestore';
+// src/controllers/ReportesDrenajeController.js - CON REAL-TIME
+import { 
+  collection, 
+  getDocs, 
+  query, 
+  where, 
+  doc, 
+  updateDoc, 
+  orderBy,
+  onSnapshot  // NUEVO para real-time
+} from 'firebase/firestore';
 import { db } from '../models/firebase';
 import { CATEGORIAS } from '../models/reporteModel';
 import { BrigadaController } from '../controllers/BrigadaController';
@@ -10,8 +19,84 @@ import { jsPDF } from 'jspdf';
  */
 export class ReportesDrenajeController {
   
+  // NUEVO: Variables para manejar real-time
+  static activeListener = null;
+  
   /**
-   * Cargar todos los reportes de drenaje desde Firestore
+   * NUEVO: Iniciar escucha en tiempo real de reportes de drenaje
+   */
+  static iniciarEscuchaReportes(callback) {
+    try {
+      const reportesRef = collection(db, "reportes");
+      
+      // Debug: Verificar el valor de CATEGORIAS.DRENAJE
+      console.log('🔍 DRENAJE - Categoria a escuchar:', CATEGORIAS.DRENAJE);
+      
+      const q = query(reportesRef, where("categoria", "==", CATEGORIAS.DRENAJE));
+      
+      console.log('🎯 Iniciando listener para reportes de DRENAJE...');
+      
+      this.activeListener = onSnapshot(q, (querySnapshot) => {
+        console.log('🔄 DRENAJE Listener recibió cambios:', querySnapshot.size, 'documentos');
+        
+        // Debug: Mostrar cambios específicos
+        querySnapshot.docChanges().forEach((change) => {
+          console.log(`📄 DRENAJE - ${change.type}:`, change.doc.id, change.doc.data());
+        });
+        
+        const reportesData = [];
+        querySnapshot.forEach((doc) => {
+          const data = doc.data();
+          console.log('📋 DRENAJE - Procesando reporte:', doc.id, 'categoria:', data.categoria);
+          reportesData.push({
+            id: doc.id,
+            ...data
+          });
+        });
+        
+        // Ordenar por fecha descendente
+        reportesData.sort((a, b) => {
+          const fechaA = this.parsearFecha(a.fecha);
+          const fechaB = this.parsearFecha(b.fecha);
+          return fechaB - fechaA;
+        });
+        
+        console.log('📊 DRENAJE Reportes procesados:', reportesData.length);
+        console.log('📋 DRENAJE Primer reporte (si existe):', reportesData[0]);
+        
+        if (callback) {
+          callback({ success: true, data: reportesData });
+        }
+      }, (error) => {
+        console.error('❌ Error en listener DRENAJE:', error);
+        if (callback) {
+          callback({ 
+            success: false, 
+            error: "Error al escuchar cambios en los reportes" 
+          });
+        }
+      });
+      
+      console.log('✅ Listener DRENAJE configurado');
+      return this.activeListener;
+    } catch (error) {
+      console.error('❌ Error al iniciar listener DRENAJE:', error);
+      return null;
+    }
+  }
+  
+  /**
+   * NUEVO: Detener la escucha en tiempo real
+   */
+  static detenerEscuchaReportes() {
+    if (this.activeListener) {
+      this.activeListener();
+      this.activeListener = null;
+    }
+  }
+
+  /**
+   * Cargar todos los reportes de drenaje desde Firestore (método original como fallback)
    * Los reportes se ordenan por fecha descendente (más nuevos primero)
    */
   static async cargarReportes() {
@@ -171,6 +256,20 @@ export class ReportesDrenajeController {
         error: "Ocurrió un error al actualizar el estado del reporte. Intente nuevamente."
       };
     }
+  }
+
+  /**
+   * NUEVO: Obtener todas las imágenes del reporte
+   */
+  static obtenerTodasLasImagenes(reporte) {
+    const imagenes = [];
+    if (reporte.imagenes && Array.isArray(reporte.imagenes)) {
+      imagenes.push(...reporte.imagenes);
+    }
+    if (reporte.foto && !imagenes.includes(reporte.foto)) {
+      imagenes.push(reporte.foto);
+    }
+    return imagenes;
   }
 
   /**

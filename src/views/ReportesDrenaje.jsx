@@ -1,5 +1,5 @@
-// src/views/ReportesDrenaje.jsx - FRONTEND COMPONENT CON NAVEGACIÓN Y DISEÑO COMPLETO
-import React, { useState, useEffect } from 'react';
+// src/views/ReportesDrenaje.jsx - CON REAL-TIME
+import React, { useState, useEffect, useRef } from 'react';
 import { ReportesDrenajeController } from '../controllers/ReportesDrenajeController';
 import './Styles/reportes.css';
 
@@ -63,9 +63,7 @@ const EstadoTag = ({ estado }) => {
 // Componente para mostrar galería de imágenes
 const GaleriaImagenes = ({ reporte }) => {
   const [imagenActiva, setImagenActiva] = useState(0);
-  const todasLasImagenes = ReportesDrenajeController.obtenerTodasLasImagenes ? 
-    ReportesDrenajeController.obtenerTodasLasImagenes(reporte) : 
-    (reporte.foto ? [reporte.foto] : []);
+  const todasLasImagenes = ReportesDrenajeController.obtenerTodasLasImagenes(reporte);
   
   if (!todasLasImagenes || todasLasImagenes.length === 0) {
     return null;
@@ -147,6 +145,75 @@ const ReportesDrenaje = () => {
   const [mostrarFiltroFechas, setMostrarFiltroFechas] = useState(false);
   const [mostrarEstadisticas, setMostrarEstadisticas] = useState(true);
 
+  // Referencia para el listener real-time
+  const unsubscribeRef = useRef(null);
+
+  // CAMBIADO: Hook principal para real-time listener
+  useEffect(() => {
+    let componenteMontado = true;
+    
+    const iniciarEscucha = () => {
+      setLoading(true);
+      
+      // Cargar brigadas
+      const cargarBrigadas = async () => {
+        const resultadoBrigadas = await ReportesDrenajeController.cargarBrigadasDisponibles();
+        if (resultadoBrigadas.success && componenteMontado) {
+          setBrigadasDisponibles(resultadoBrigadas.data);
+        }
+      };
+      
+      cargarBrigadas();
+      
+      console.log('🚀 DRENAJE: Iniciando listener desde componente...');
+      
+      // Iniciar listener en tiempo real
+      const unsubscribe = ReportesDrenajeController.iniciarEscuchaReportes((resultado) => {
+        console.log('🔔 DRENAJE: Callback recibido en componente:', resultado.success ? 'ÉXITO' : 'ERROR');
+        
+        if (!componenteMontado) {
+          console.log('⚠️  DRENAJE: Componente desmontado, ignorando callback');
+          return;
+        }
+        
+        if (resultado.success) {
+          console.log('📋 DRENAJE: Actualizando estado con', resultado.data.length, 'reportes');
+          setReportes(resultado.data);
+          setError(null);
+        } else {
+          console.error('❌ DRENAJE: Error en callback:', resultado.error);
+          setError(resultado.error);
+        }
+        setLoading(false);
+      });
+      
+      unsubscribeRef.current = unsubscribe;
+      console.log('📌 DRENAJE: Listener guardado en ref:', !!unsubscribe);
+    };
+    
+    iniciarEscucha();
+    
+    // Cleanup
+    return () => {
+      componenteMontado = false;
+      if (unsubscribeRef.current) {
+        unsubscribeRef.current();
+      }
+      ReportesDrenajeController.detenerEscuchaReportes();
+    };
+  }, []);
+
+  // NUEVO: Sincronizar reporteSeleccionado con los cambios en la lista
+  useEffect(() => {
+    if (reporteSeleccionado) {
+      const reporteActualizado = reportes.find(r => r.id === reporteSeleccionado.id);
+      if (reporteActualizado) {
+        console.log('🔄 DRENAJE: Sincronizando reporte seleccionado');
+        setReporteSeleccionado(reporteActualizado);
+      }
+    }
+  }, [reportes, reporteSeleccionado?.id]);
+
   // ✅ NUEVO: Escuchar eventos de navegación desde notificaciones
   useEffect(() => {
     const manejarEventoNotificacion = (event) => {
@@ -175,19 +242,6 @@ const ReportesDrenaje = () => {
         setTimeout(() => setMensajeExito(null), 4000);
       } else {
         console.log('⚠️ Reporte no encontrado en la lista actual, recargando...');
-        
-        // Si no se encuentra, recargar los datos y luego abrir
-        cargarDatosIniciales().then(() => {
-          // Intentar nuevamente después de recargar
-          setTimeout(() => {
-            const reporteRecargado = reportes.find(r => r.id === reporteId);
-            if (reporteRecargado) {
-              setReporteSeleccionado(reporteRecargado);
-              setMensajeExito(`Mostrando reporte: ${reporteRecargado.folio}`);
-              setTimeout(() => setMensajeExito(null), 4000);
-            }
-          }, 500);
-        });
       }
     };
 
@@ -199,33 +253,6 @@ const ReportesDrenaje = () => {
       window.removeEventListener('abrirReporteDesdeNotificacion', manejarEventoNotificacion);
     };
   }, [reportes]); // Depende de reportes para buscar correctamente
-
-  // Cargar datos iniciales
-  useEffect(() => {
-    cargarDatosIniciales();
-  }, []);
-
-  const cargarDatosIniciales = async () => {
-    setLoading(true);
-    setError(null);
-    
-    // Cargar reportes
-    const resultadoReportes = await ReportesDrenajeController.cargarReportes();
-    if (resultadoReportes.success) {
-      setReportes(resultadoReportes.data);
-      setError(null);
-    } else {
-      setError(resultadoReportes.error);
-    }
-    
-    // Cargar brigadas
-    const resultadoBrigadas = await ReportesDrenajeController.cargarBrigadasDisponibles();
-    if (resultadoBrigadas.success) {
-      setBrigadasDisponibles(resultadoBrigadas.data);
-    }
-    
-    setLoading(false);
-  };
 
   // Limpiar filtros de fecha
   const limpiarFiltrosFecha = () => {
@@ -268,7 +295,7 @@ const ReportesDrenaje = () => {
     }
   };
 
-  // Asignar brigada a reporte
+  // Asignar brigada a reporte - SIN actualizaciones manuales
   const asignarBrigadaReporte = async (reporteId, brigadaId) => {
     setAsignandoBrigada(true);
 
@@ -276,37 +303,6 @@ const ReportesDrenaje = () => {
 
     if (resultado.success) {
       setMensajeExito(`Reporte asignado exitosamente a ${resultado.data.brigadaNombre}`);
-      
-      // Actualizar el reporte seleccionado localmente
-      if (reporteSeleccionado && reporteSeleccionado.id === reporteId) {
-        const brigadaAsignada = brigadasDisponibles.find(b => b.id === brigadaId);
-        setReporteSeleccionado({
-          ...reporteSeleccionado,
-          estado: 'asignado',
-          brigadaAsignada: {
-            id: brigadaId,
-            nombre: brigadaAsignada?.nombre || 'Brigada',
-            tipo: brigadaAsignada?.tipo || '',
-            fechaAsignacion: new Date()
-          }
-        });
-      }
-      
-      // Actualizar la lista de reportes
-      setReportes(reportes.map(reporte => 
-        reporte.id === reporteId ? 
-        {
-          ...reporte,
-          estado: 'asignado',
-          brigadaAsignada: {
-            id: brigadaId,
-            nombre: resultado.data.brigadaNombre,
-            fechaAsignacion: new Date()
-          }
-        } : 
-        reporte
-      ));
-      
       setTimeout(() => setMensajeExito(null), 3000);
     } else {
       setError(resultado.error);
@@ -315,7 +311,7 @@ const ReportesDrenaje = () => {
     setAsignandoBrigada(false);
   };
 
-  // Desasignar reporte de brigada
+  // Desasignar reporte de brigada - SIN actualizaciones manuales
   const desasignarReporte = async (reporte) => {
     if (!reporte.brigadaAsignada?.id) {
       setError("Este reporte no tiene brigada asignada");
@@ -333,29 +329,13 @@ const ReportesDrenaje = () => {
 
     if (resultado.success) {
       setMensajeExito("Reporte desasignado correctamente");
-      
-      // Actualizar localmente
-      if (reporteSeleccionado && reporteSeleccionado.id === reporte.id) {
-        setReporteSeleccionado({
-          ...reporteSeleccionado,
-          estado: 'pendiente',
-          brigadaAsignada: null
-        });
-      }
-      
-      setReportes(reportes.map(r => 
-        r.id === reporte.id ? 
-        { ...r, estado: 'pendiente', brigadaAsignada: null } : 
-        r
-      ));
-      
       setTimeout(() => setMensajeExito(null), 3000);
     } else {
       setError(resultado.error);
     }
   };
 
-  // Actualizar estado del reporte
+  // Actualizar estado del reporte - SIN actualizaciones manuales
   const actualizarEstadoReporte = async (nuevoEstado) => {
     setActualizandoEstado(true);
     
@@ -365,24 +345,6 @@ const ReportesDrenaje = () => {
     );
     
     if (resultado.success) {
-      // Actualizar el reporte seleccionado
-      setReporteSeleccionado({
-        ...reporteSeleccionado,
-        estado: nuevoEstado,
-        ...(resultado.data.fechaResolucion ? { fechaResolucion: { seconds: Math.floor(Date.now() / 1000) } } : {})
-      });
-      
-      // Actualizar la lista de reportes
-      setReportes(reportes.map(reporte => 
-        reporte.id === reporteSeleccionado.id ? 
-        {
-          ...reporte,
-          estado: nuevoEstado,
-          ...(resultado.data.fechaResolucion ? { fechaResolucion: { seconds: Math.floor(Date.now() / 1000) } } : {})
-        } : 
-        reporte
-      ));
-      
       setMensajeExito(`El estado del reporte ha sido actualizado a "${nuevoEstado}".`);
       setTimeout(() => setMensajeExito(null), 3000);
     } else {
@@ -442,7 +404,7 @@ const ReportesDrenaje = () => {
           <i className="fas fa-exclamation-triangle"></i>
         </div>
         <p className="error-message">{error}</p>
-        <button className="btn-retry" onClick={cargarDatosIniciales}>
+        <button className="btn-retry" onClick={() => window.location.reload()}>
           <i className="fas fa-sync"></i> Intentar nuevamente
         </button>
       </div>
@@ -471,7 +433,7 @@ const ReportesDrenaje = () => {
           </div>
           
           <h2 className="panel-admin-title">
-            <i className="fas fa-water"></i> Reportes de Drenajes Obstruidos
+            <i className="fas fa-water"></i> Drenajes Obstruidos
           </h2>
 
           <button 

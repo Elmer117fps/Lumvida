@@ -1,6 +1,5 @@
 // src/controllers/PermisosController.js - Versión completa actualizada con Brigadas
 import { db } from '../models/firebase';
-// ✅ CORRECTO:
 import { collection, doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
 
 /**
@@ -19,13 +18,12 @@ export class PermisosController {
         'users', 
         'admin_users', 
         'admin_permisos'
-      ], // Acceso completo
+      ], // Acceso completo incluyendo gestión de permisos
       'jefe_departamento': [
         'analytics', 
         'dashboard_jefe', 
-        'admin_permisos', 
         'admin_brigadas'
-      ], // Acceso a módulos de supervisión + permisos + brigadas (SOLO BRIGADAS PARA JEFE_DEPARTAMENTO)
+      ], // Acceso a módulos de supervisión + brigadas
       'basura': [
         'dashboard'
       ], // Solo panel de reportes específico
@@ -115,11 +113,10 @@ export class PermisosController {
   static async obtenerPermisosUsuario(usuarioId) {
     try {
       if (!usuarioId) {
-        console.log("ID de usuario no proporcionado");
         return {
           success: false,
           error: "ID de usuario no proporcionado",
-          data: [] // Devolvemos un array vacío para evitar errores
+          data: []
         };
       }
       
@@ -137,7 +134,6 @@ export class PermisosController {
         };
       } else {
         // El usuario no tiene permisos personalizados, usamos los de su rol
-        // Primero obtenemos el rol del usuario
         try {
           const usuarioRef = doc(db, "usuarioWeb", usuarioId);
           const usuarioSnapshot = await getDoc(usuarioRef);
@@ -152,7 +148,6 @@ export class PermisosController {
               personalizado: false
             };
           } else {
-            console.log("Usuario no encontrado, usando permisos por defecto");
             // Si no encontramos al usuario, usamos el rol almacenado en localStorage
             const rolLocalStorage = localStorage.getItem('userRole') || 'capturista';
             const permisosRol = this.obtenerPermisosModulos(rolLocalStorage);
@@ -399,6 +394,16 @@ export class PermisosController {
   static puedeAsignarReportes(rol) {
     const rolesConAcceso = ['jefe_ayuntatel', 'jefe_departamento', 'auditor'];
     return rolesConAcceso.includes(rol);
+  }
+
+  /**
+   * Verifica si un rol puede gestionar permisos de usuarios
+   * @param {string} rol - Rol del usuario
+   * @returns {boolean} - true si puede gestionar permisos
+   */
+  static puedeGestionarPermisos(rol) {
+    // SOLO el jefe de ayuntatel puede gestionar permisos
+    return rol === 'jefe_ayuntatel';
   }
 }
 
